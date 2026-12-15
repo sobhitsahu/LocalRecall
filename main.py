@@ -1,8 +1,11 @@
 import sqlite3
+import json
+import os
+from dotenv import load_dotenv
 from typing import TypedDict, Annotated
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
@@ -10,6 +13,13 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, AIMessageChunk
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
+from pydantic import BaseModel, Field
+
+load_dotenv()
+TOP_K = int(os.getenv("TOP_K", "5"))
+CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "800"))
+CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "150"))
+POLL_INTERVAL_MS = int(os.getenv("POLL_INTERVAL_MS", "6000"))
 
 app = FastAPI()
 
@@ -70,7 +80,7 @@ class ChatState(TypedDict):
     model: str
 
 def chat_node(state: ChatState):
-    system_prompt = f"""You are RAGInBox, a helpful, conversational, and interactive document assistant.
+    system_prompt = f"""You are RAGInABox, a helpful, conversational, and interactive document assistant.
 
 ### Instructions
 1. **Format in Clean Markdown:** Always structure your responses using clean Markdown (headings, bullet points, bold key terms, and code blocks or tables where helpful) so answers are easy to scan.
@@ -104,8 +114,9 @@ class ChatRequest(BaseModel):
     query: str
     chunks: list[str]
     api_key: str
+    provider: str = "gemini"
+    model: str = "gemini-3.5-flash-lite"
 
-from pydantic import BaseModel, Field
 
 class SummarizeRequest(BaseModel):
     samples: list[str]
@@ -131,7 +142,7 @@ def generate_intro_summary(req: SummarizeRequest):
         )
         llm = base_llm.with_structured_output(IntroSummaryResponse)
 
-        prompt = f"""You are RAGInBox, a friendly study and document assistant. The user just indexed {req.pdf_count} PDF file(s) ({req.chunk_count} total chunks).
+        prompt = f"""You are RAGInABox, a friendly study and document assistant. The user just indexed {req.pdf_count} PDF file(s) ({req.chunk_count} total chunks).
     Based on the excerpts below:
     1. Generate a crisp 3–5 word `thread_title` for the sidebar (e.g., "Distributed Systems & Raft Notes").
     2. Write a short, warm, conversational `welcome_message` in Markdown—something like:
@@ -188,4 +199,16 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 @app.get("/")
 def serve_ui():
-    return FileResponse("static/index.html")
+    with open("static/index.html", "r", encoding="utf-8") as f:
+        html = f.read()
+
+    runtime_cfg = json.dumps({
+        "topK": TOP_K,
+        "chunkSize": CHUNK_SIZE,
+        "chunkOverlap": CHUNK_OVERLAP,
+        "pollIntervalMs": POLL_INTERVAL_MS,
+    })
+    inject_script = f"<script>window.__RAG_CONFIG__ = {runtime_cfg};</script>"
+    html = html.replace("</head>", f"{inject_script}\n</head>")
+    return HTMLResponse(content=html)
+
