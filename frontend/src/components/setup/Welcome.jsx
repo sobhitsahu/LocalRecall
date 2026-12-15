@@ -8,7 +8,7 @@ export default function WelcomeHero({ onCreateThread }) {
         <div className="hero-badge">100% Local • Zero File Uploads • Privacy-First</div>
         <h1 className="hero-title">QuickRAG</h1>
         <p className="hero-description">
-          Chat with your local study PDFs without uploading a single file to the cloud.
+          Chat with your local study Documents without uploading a single file to the cloud.
           QuickRAG reads your selected folder, splits text, generates embeddings via WebGPU,
           and stores your vector database directly inside your browser&apos;s IndexedDB.
         </p>
@@ -16,11 +16,11 @@ export default function WelcomeHero({ onCreateThread }) {
         <div className="hero-features">
           <div className="hero-feature-item">
             <strong>🔒 Private by Design</strong>
-            <span>Your PDFs and vector chunks never leave your laptop.</span>
+            <span>Your Documents and vector chunks never leave your laptop.</span>
           </div>
           <div className="hero-feature-item">
             <strong>⚡ Live Folder Sync</strong>
-            <span>Automatically detects added, edited, or deleted PDFs.</span>
+            <span>Automatically detects added, edited, or deleted Documents.</span>
           </div>
           <div className="hero-feature-item">
             <strong>🔑 Bring Your Own Key</strong>

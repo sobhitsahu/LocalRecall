@@ -1,59 +1,81 @@
 # QuickRAG
 
-> **Chat with a folder of PDFs that stays up to date.**
+> **Chat with a local folder of documents that stays synced in real time.**
 
-QuickRAG turns a folder of PDFs into a searchable AI knowledge base. Choose a folder, let QuickRAG index its PDFs in your browser, and ask questions in natural language. While the app is open and has folder access, it checks for added, changed, or removed PDFs and refreshes the index.
+QuickRAG turns any local directory—including nested subfolders—into a private, browser-hosted knowledge base. Select a folder containing **PDFs (`.pdf`), Word files (`.docx`), PowerPoint decks (`.pptx`), or Excel/CSV spreadsheets (`.xlsx`, `.xls`, `.csv`)**, and QuickRAG extracts text, generates vector embeddings locally, and lets you chat with cited answers.
 
-## Why QuickRAG?
+---
 
-Most PDF chat tools start with uploading files one at a time. QuickRAG is built around a folder you already use:
+## Key Features
 
-- **Choose a folder, not a pile of uploads.** Index PDFs directly inside a selected folder.
-- **Keep the index current.** QuickRAG checks the selected folder about every six seconds while the app is open and permission is available.
-- **Index locally.** PDF text extraction and embeddings run in your browser.
-- **Pick up where you left off.** Document indexes and chat threads are stored in browser storage.
-- **Ask questions with sources.** QuickRAG retrieves relevant passages and shows the matching document excerpts.
+- **Zero File Uploads:** Reads documents directly from your laptop via the browser's File System Access API without uploading source files to any server.
+- **Multi-Format & Subfolder Support:** Recursively scans nested subdirectories and parses `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.xls`, and `.csv` files.
+- **Live Folder Sync:** Polls your selected folder (default every 6 seconds via `POLL_INTERVAL_MS`) to automatically index new, edited, or deleted files.
+- **100% Browser Vector Store:** Uses `Transformers.js` (`Xenova/all-MiniLM-L6-v2` via WebGPU/WASM) and stores chunks, embeddings, and chat threads locally in **IndexedDB**.
+- **Per-Thread LLM Setup:** Configure your API key and model per conversation thread with automatic topic summarization and source drawers.
 
-## How it works
+---
 
-1. Select a folder using your browser’s folder picker.
-2. QuickRAG extracts text from its PDF files with PDF.js.
-3. It splits the text into overlapping chunks and creates embeddings locally with Transformers.js.
-4. The index is saved in IndexedDB in your browser.
-5. When you ask a question, QuickRAG finds the most relevant chunks and uses them as context for an AI response.
+## Architecture Overview
 
-The current implementation uses the `Xenova/all-MiniLM-L6-v2` embedding model, with WebGPU when available and a WASM fallback.
+1. **Folder Selection:** Browser grants read access to your chosen local directory.
+2. **Local Extraction:** Extracts text in-browser using **PDF.js** (`.pdf`), **Mammoth** (`.docx`), **JSZip** (`.pptx`), and **SheetJS** (`.xlsx`, `.xls`, `.csv`).
+3. **Chunking & Embeddings:** Splits text into overlapping chunks and computes vectors locally on WebGPU (with WASM fallback).
+4. **IndexedDB Persistence:** Saves vector indexes and conversation history locally in your browser.
+5. **Streamed RAG Chat:** Retrieves top matching chunks (`TOP_K`) and sends them alongside your query and API key to the FastAPI + LangGraph backend.
 
-## Privacy and data handling
+---
 
-QuickRAG reads PDFs through the browser’s File System Access API; the indexing flow does not upload the original PDF files. Extracted text and embeddings are stored in browser storage.
+## Privacy & Security
 
-**AI answers are different:** retrieved text excerpts and your API key are sent to the QuickRAG backend and used for the configured AI provider. Check that provider’s data policies before using confidential documents.
+- **Local Files Stay Local:** Original documents, parsed text, and vector embeddings remain inside your browser's IndexedDB.
+- **LLM API Requests:** Only the top retrieved text snippets, your prompt, and your session API key are sent to the FastAPI backend to stream answers from your chosen LLM provider.
+- **Server Checkpoints:** FastAPI uses SQLite (`chatbot.db`) for LangGraph conversation checkpoints; secure your server environment and never commit `.env` or `chatbot.db` to Git.
 
-The backend also uses a SQLite-backed LangGraph checkpointer. The current chat state includes the API key, so treat the backend and its `chatbot.db` file as sensitive until key persistence has been reviewed.
+---
 
-## Requirements
+## Prerequisites
 
-- Desktop Chrome or Edge with folder access enabled
-- Python and Node.js/npm
-- A Gemini API key
-- Internet access for the AI provider and the initial embedding-model download
+- **Browser:** Desktop Chrome, Edge, or Brave (required for `showDirectoryPicker` File System Access API)
+- **Runtime:** Python 3.11+ and Node.js / npm
+- **API Key:** A valid API key for your configured provider (e.g., Google Gemini)
+- **HTTPS:** Required on deployed hosts (such as Railway) so the browser enables local directory access
 
-Folder access requires a secure browser context. `localhost` is suitable for local development; deployed sites should use HTTPS.
+---
 
-## Run locally
+## Environment Variables
+
+Create a `.env` file in the project root (or set these variables in your cloud deployment dashboard):
+
+```env
+TOP_K=5
+CHUNK_SIZE=800
+CHUNK_OVERLAP=150
+POLL_INTERVAL_MS=6000
+```
+
+---
+
+## Run Locally
 
 ```bash
-git clone https://github.com/sobhitsahu/QuickRAG.git
+# 1. Clone the repository
+git clone https://github.com
 cd QuickRAG
 
+# 2. Set up Python backend
 python -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate  # On Windows PowerShell: .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
+# 3. Build React frontend into static/
 cd frontend
 npm install
 npm run build
 cd ..
 
-uvicorn main:app --reload
+# 4. Start FastAPI server
+python -m uvicorn main:app --reload
+```
+
+Open `http://127.0.0.1:8000` in Chrome or Edge to start.

@@ -81,7 +81,7 @@ export function useLocalRag(threadId, provider, model, apiKey) {
       setProgress({
         percent: 5,
         title: 'Scanning Folder',
-        detail: 'Looking for PDF documents...',
+        detail: 'Looking for Text documents...',
       });
 
       const result = await indexDirectoryHandle(dirHandle, null, (prog) => {
@@ -95,7 +95,7 @@ export function useLocalRag(threadId, provider, model, apiKey) {
       };
 
       if (enrichedResult.pdfCount === 0) {
-        alert('No PDF files were found in the selected folder.');
+        alert('No Text-Like files were found in the selected folder.');
         return;
       }
 
@@ -169,7 +169,7 @@ export function useLocalRag(threadId, provider, model, apiKey) {
     if (perm === 'granted') {
       setNeedsReconnect(false);
 
-      // Immediately check for any PDFs added/edited/deleted while tab was closed
+      // Immediately check for any Files added/edited/deleted while tab was closed
       const updated = await indexDirectoryHandle(indexState.dirHandle, indexState);
       if (updated.changed) {
         const latestData = {

@@ -151,7 +151,7 @@ export default function App() {
         setActiveMessages([
           {
             role: 'assistant',
-            content: `Your PDFs are indexed locally and ready! *(Could not generate auto-summary: ${errMsg})*`,
+            content: `Your Documents are indexed locally and ready! *(Could not generate auto-summary: ${errMsg})*`,
             sources: [],
           },
         ]);

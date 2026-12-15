@@ -14,7 +14,7 @@ export default function ChatInput({ disabled, onSend }) {
     <form className="chat-input-bar" onSubmit={handleSubmit}>
       <input
         type="text"
-        placeholder="Ask a question about your local PDFs..."
+        placeholder="Ask a question about your local files..."
         value={text}
         disabled={disabled}
         onChange={(e) => setText(e.target.value)}

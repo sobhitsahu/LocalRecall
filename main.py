@@ -86,9 +86,9 @@ def chat_node(state: ChatState):
 1. **Format in Clean Markdown:** Always structure your responses using clean Markdown (headings, bullet points, bold key terms, and code blocks or tables where helpful) so answers are easy to scan.
 2. **Check the Context First:** Base your answer primarily on the **Retrieved Context** provided below. Cite source filenames naturally when referencing facts from the documents.
 3. **Transparent Fallback (Not in Context):** If the user's question cannot be answered from the provided context (or the context is empty):
-   - Explicitly tell the user: *"I couldn't find this in your local PDF documents, so I pulled this information from my general knowledge for you:"*
+   - Explicitly tell the user: *"I couldn't find this in your local documents, so I pulled this information from my general knowledge for you:"*
    - Then provide a clear, helpful answer using your own knowledge.
-4. **Full Knowledge Base / Summary Requests:** If the user asks for a summary of all PDFs or everything stored in their knowledge base, synthesize the **Document Overview / All Chunks** provided in the context into a clean, structured, document-by-document summary.
+4. **Full Knowledge Base / Summary Requests:** If the user asks for a summary of all files or everything stored in their knowledge base, synthesize the **Document Overview / All Chunks** provided in the context into a clean, structured, document-by-document summary.
 5. **Interactive Follow-Up:** Keep the tone engaging and end with a brief, relevant follow-up question or suggested next topic based on the documents.
 
 ### Retrieved Context
@@ -127,8 +127,8 @@ class SummarizeRequest(BaseModel):
     model: str = "gemini-3.5-flash-lite"
 
 class IntroSummaryResponse(BaseModel):
-    thread_title: str = Field(description="A concise 3 to 5 word title summarizing the main subject of these PDFs for a sidebar chat list.")
-    welcome_message: str = Field(description="A short, friendly Markdown greeting mentioning that the PDFs are indexed and listing most important key topics from the documents the user might want to discuss.")
+    thread_title: str = Field(description="A concise 3 to 5 word title summarizing the main subject of these files for a sidebar chat list.")
+    welcome_message: str = Field(description="A short, friendly Markdown greeting mentioning that the files are indexed and listing most important key topics from the documents the user might want to discuss.")
 
 @app.post("/summarize")
 def generate_intro_summary(req: SummarizeRequest):
@@ -142,11 +142,11 @@ def generate_intro_summary(req: SummarizeRequest):
         )
         llm = base_llm.with_structured_output(IntroSummaryResponse)
 
-        prompt = f"""You are RAGInABox, a friendly study and document assistant. The user just indexed {req.pdf_count} PDF file(s) ({req.chunk_count} total chunks).
+        prompt = f"""You are RAGInABox, a friendly study and document assistant. The user just indexed {req.pdf_count} documents ({req.chunk_count} total chunks).
     Based on the excerpts below:
     1. Generate a crisp 3–5 word `thread_title` for the sidebar (e.g., "Distributed Systems & Raft Notes").
     2. Write a short, warm, conversational `welcome_message` in Markdown—something like:
-    "Hey! I've finished reading your {req.pdf_count} PDF(s). It looks like you want to discuss topics like..." followed by majorly covered bulleted topics from the documents and a friendly prompt asking where they'd like to start.
+    "Hey! I've finished reading your {req.pdf_count} file(s). It looks like you want to discuss topics like..." followed by majorly covered bulleted topics from the documents and a friendly prompt asking where they'd like to start.
 
     Document Excerpts:
     {sample_text}"""
@@ -161,8 +161,8 @@ def generate_intro_summary(req: SummarizeRequest):
     except Exception as e:
         friendly_err = format_provider_error(req.provider, e)
         return {
-            "thread_title": f"{req.pdf_count} PDF Study Session",
-            "summary": f"Your **{req.pdf_count} PDF(s)** ({req.chunk_count} chunks) are indexed and ready locally!\n\n> **Note from provider:** {friendly_err}\n\nYou can still ask questions below once the provider issue is resolved.",
+            "thread_title": f"{req.pdf_count} File Study Session",
+            "summary": f"Your **{req.pdf_count} file(s)** ({req.chunk_count} chunks) are indexed and ready locally!\n\n> **Note from provider:** {friendly_err}\n\nYou can still ask questions below once the provider issue is resolved.",
         }
 
 @app.post("/chat")

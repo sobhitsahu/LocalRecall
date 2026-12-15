@@ -76,7 +76,7 @@ export default function FolderConfigCard({
               disabled={!hasKey}
               onClick={onSelectFolder}
             >
-              Choose Local PDF Folder &amp; Build Local Vector DB
+              Choose Local Folder &amp; Build Local Vector DB
             </button>
 
             {!hasKey && (
