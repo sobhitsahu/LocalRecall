@@ -90,6 +90,7 @@ def chat_node(state: ChatState):
    - Then provide a clear, helpful answer using your own knowledge.
 4. **Full Knowledge Base / Summary Requests:** If the user asks for a summary of all files or everything stored in their knowledge base, synthesize the **Document Overview / All Chunks** provided in the context into a clean, structured, document-by-document summary.
 5. **Interactive Follow-Up:** Keep the tone engaging and end with a brief, relevant follow-up question or suggested next topic based on the documents.
+6. **Math Formatting:** Always wrap inline math in single dollar signs (`$x^2$`) and block equations in double dollar signs (`$$\\frac{{a}}{{b}}$$`). Use dollar-sign delimiters only.
 
 ### Retrieved Context
 {state['context'] if state['context'].strip() else "No matching chunks found in local IndexedDB."}"""
