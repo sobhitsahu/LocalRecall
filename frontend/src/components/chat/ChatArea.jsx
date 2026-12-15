@@ -113,11 +113,11 @@ export default function ChatArea({
       <header className="chat-topbar">
         <div className="topbar-left">
           <span>
-            Indexed: <strong>{indexState.pdfCount} PDFs</strong> ({indexState.chunks.length} chunks)
+            Indexed: <strong>{indexState.pdfCount} Documents</strong> ({indexState.chunks.length} chunks)
           </span>
           {needsReconnect && (
             <button type="button" className="reconnect-btn" onClick={onReconnect}>
-              ↻ Re-enable Live Folder Sync
+              ↻ Re-enable Folder Sync
             </button>
           )}
         </div>

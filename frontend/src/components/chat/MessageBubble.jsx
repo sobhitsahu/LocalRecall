@@ -14,7 +14,7 @@ export default function MessageBubble({ message }) {
         {isUser ? (
           <p>{message.content}</p>
         ) : message.isSummarizing ? (
-          <ThinkingIndicator label="Analyzing your PDFs & summarizing key topics..." />
+          <ThinkingIndicator label="Analyzing your Documents & summarizing key topics..." />
         ) : isEmptyStreaming ? (
           <ThinkingIndicator label="Retrieving local chunks & thinking..." />
         ) : (

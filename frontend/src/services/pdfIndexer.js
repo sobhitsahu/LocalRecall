@@ -1,32 +1,33 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { embedBatch } from './embeddings';
 import { RUNTIME_CONFIG } from '../config/runtimeConfig';
+import { isSupportedFile, extractDocumentText } from './fileExtractors';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-
-
-function chunkText(text, size = RUNTIME_CONFIG.chunkSize, overlap = RUNTIME_CONFIG.chunkOverlap) {
+function chunkText(
+  text,
+  size = RUNTIME_CONFIG.chunkSize || 800,
+  overlap = RUNTIME_CONFIG.chunkOverlap || 150
+) {
+  const step = Math.max(1, size - overlap);
   const chunks = [];
-  let start = 0;
-  while (start < text.length) {
+  for (let start = 0; start < text.length; start += step) {
     chunks.push(text.slice(start, start + size));
-    start += size - overlap;
   }
   return chunks;
 }
 
-async function extractPdfText(file) {
-  const buffer = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
-  let fullText = '';
+async function* walkSupportedEntries(dirHandle, prefix = '') {
+  for await (const entry of dirHandle.values()) {
+    // Skip hidden folders/files like .git or .DS_Store
+    if (entry.name.startsWith('.')) continue;
 
-  for (let p = 1; p <= pdf.numPages; p++) {
-    const page = await pdf.getPage(p);
-    const content = await page.getTextContent();
-    fullText += content.items.map((item) => item.str).join(' ') + '\n';
+    const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name;
+
+    if (entry.kind === 'directory') {
+      yield* walkSupportedEntries(entry, relativePath);
+    } else if (entry.kind === 'file' && isSupportedFile(entry.name)) {
+      yield { entry, relativePath };
+    }
   }
-  return fullText;
 }
 
 export async function indexDirectoryHandle(dirHandle, existingData = null, onProgress) {
@@ -36,18 +37,22 @@ export async function indexDirectoryHandle(dirHandle, existingData = null, onPro
   const retainedChunks = [];
   const filesToProcess = [];
 
-  onProgress?.({ percent: 5, title: 'Scanning Folder', detail: 'Checking local PDF files...' });
+  onProgress?.({
+    percent: 5,
+    title: 'Scanning Folder & Subfolders',
+    detail: 'Discovering PDFs, Word, PowerPoint & Excel documents...',
+  });
 
-  for await (const entry of dirHandle.values()) {
-    if (entry.kind === 'file' && entry.name.toLowerCase().endsWith('.pdf')) {
-      const file = await entry.getFile();
-      nextTimestamps[entry.name] = file.lastModified;
+  for await (const { entry, relativePath } of walkSupportedEntries(dirHandle)) {
+    const file = await entry.getFile();
+    nextTimestamps[relativePath] = file.lastModified;
 
-      if (prevTimestamps[entry.name] === file.lastModified) {
-        retainedChunks.push(...existingChunks.filter((c) => c.fileName === entry.name));
-      } else {
-        filesToProcess.push(file);
-      }
+    if (prevTimestamps[relativePath] === file.lastModified) {
+      retainedChunks.push(
+        ...existingChunks.filter((c) => c.fileName === relativePath)
+      );
+    } else {
+      filesToProcess.push({ file, relativePath });
     }
   }
 
@@ -55,16 +60,16 @@ export async function indexDirectoryHandle(dirHandle, existingData = null, onPro
   const totalFiles = filesToProcess.length;
 
   for (let i = 0; i < totalFiles; i++) {
-    const file = filesToProcess[i];
+    const { file, relativePath } = filesToProcess[i];
     const basePct = 10 + Math.round((i / totalFiles) * 75);
 
     onProgress?.({
       percent: basePct,
-      title: `Extracting PDF (${i + 1}/${totalFiles})`,
-      detail: `Reading text from ${file.name}...`,
+      title: `Extracting Document (${i + 1}/${totalFiles})`,
+      detail: `Reading text from ${relativePath}...`,
     });
 
-    const rawText = await extractPdfText(file);
+    const rawText = await extractDocumentText(file);
     const textPieces = chunkText(rawText);
 
     if (textPieces.length > 0) {
@@ -78,7 +83,7 @@ export async function indexDirectoryHandle(dirHandle, existingData = null, onPro
           onProgress?.({
             percent: Math.min(89, currentPct),
             title: `Embedding Chunks (${i + 1}/${totalFiles})`,
-            detail: `${file.name}: ${done}/${total} chunks vectorized`,
+            detail: `${relativePath}: ${done}/${total} chunks vectorized`,
           });
         },
         (dl) => {
@@ -94,9 +99,9 @@ export async function indexDirectoryHandle(dirHandle, existingData = null, onPro
 
       textPieces.forEach((text, idx) => {
         newChunks.push({
-          id: `${file.name}_${idx}`,
-          fileName: file.name,
-          text: `[Source: ${file.name}]\n${text}`,
+          id: `${relativePath}_${idx}`,
+          fileName: relativePath,
+          text: `[Source: ${relativePath}]\n${text}`,
           vector: vectors[idx],
         });
       });
