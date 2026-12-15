@@ -1,6 +1,6 @@
 import sqlite3
 from typing import TypedDict, Annotated
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
@@ -9,16 +9,65 @@ from langgraph.graph.message import add_messages
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, AIMessageChunk
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_openai import ChatOpenAI
 
 app = FastAPI()
 
 conn = sqlite3.connect("chatbot.db", check_same_thread=False)
 checkpointer = SqliteSaver(conn=conn)
 
+def get_llm(provider: str, model: str, api_key: str, temperature: float = 0):
+    provider = (provider or "gemini").lower().strip()
+
+    if provider == "gemini":
+        return ChatGoogleGenerativeAI(
+            model=model or "gemini-3.5-flash-lite",
+            google_api_key=api_key,
+            temperature=temperature,
+        )
+    elif provider == "openai":
+        return ChatOpenAI(
+            model=model or "gpt-4o-mini",
+            api_key=api_key,
+            temperature=temperature,
+        )
+    elif provider == "groq":
+        return ChatOpenAI(
+            model=model or "llama-3.3-70b-versatile",
+            api_key=api_key,
+            base_url="https://groq.com",
+            temperature=temperature,
+        )
+    elif provider == "openrouter":
+        return ChatOpenAI(
+            model=model or "meta-llama/llama-3.3-70b-instruct:free",
+            api_key=api_key,
+            base_url="https://openrouter.ai",
+            temperature=temperature,
+        )
+    else:
+        raise ValueError(f"Unsupported LLM provider: {provider}")
+
+def format_provider_error(provider: str, err: Exception) -> str:
+    msg = str(err)
+    provider_name = (provider or "LLM").capitalize()
+
+    if "429" in msg or "quota" in msg.lower() or "credits" in msg.lower() or "rate" in msg.lower():
+        return f"{provider_name} rate limit or quota exceeded. Please check your billing/free-tier limits or try another model."
+    if "401" in msg or "403" in msg or "API_KEY_INVALID" in msg or "invalid_api_key" in msg.lower() or "api key not valid" in msg.lower():
+        return f"Invalid {provider_name} API key. Please double-check your key and try again."
+    if "503" in msg or "overloaded" in msg.lower() or "unavailable" in msg.lower():
+        return f"{provider_name} servers are temporarily overloaded (503). Please wait a moment and retry."
+
+    return f"Provider issue from {provider_name}: {msg[:220]}"
+
+
 class ChatState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
     context: str
     api_key: str
+    provider: str
+    model: str
 
 def chat_node(state: ChatState):
     system_prompt = f"""You are RAGInBox, a helpful, conversational, and interactive document assistant.
@@ -35,9 +84,10 @@ def chat_node(state: ChatState):
 ### Retrieved Context
 {state['context'] if state['context'].strip() else "No matching chunks found in local IndexedDB."}"""
 
-    llm = ChatGoogleGenerativeAI(
-        model="gemini-3.5-flash-lite",
-        google_api_key=state["api_key"],
+    llm = get_llm(
+        provider=state.get("provider", "gemini"),
+        model=state.get("model", "gemini-3.5-flash-lite"),
+        api_key=state["api_key"],
         temperature=0,
     )
     response = llm.invoke([SystemMessage(content=system_prompt)] + state["messages"])
@@ -49,37 +99,60 @@ graph.add_edge(START, "chat_node")
 graph.add_edge("chat_node", END)
 chatbot = graph.compile(checkpointer=checkpointer)
 
-class SummarizeRequest(BaseModel):
-    samples: list[str]
-    pdf_count: int
-    chunk_count: int
-    api_key: str
-
 class ChatRequest(BaseModel):
     thread_id: str
     query: str
     chunks: list[str]
     api_key: str
 
+from pydantic import BaseModel, Field
+
+class SummarizeRequest(BaseModel):
+    samples: list[str]
+    pdf_count: int
+    chunk_count: int
+    api_key: str
+    provider: str = "gemini"
+    model: str = "gemini-3.5-flash-lite"
+
+class IntroSummaryResponse(BaseModel):
+    thread_title: str = Field(description="A concise 3 to 5 word title summarizing the main subject of these PDFs for a sidebar chat list.")
+    welcome_message: str = Field(description="A short, friendly Markdown greeting mentioning that the PDFs are indexed and listing most important key topics from the documents the user might want to discuss.")
+
 @app.post("/summarize")
 def generate_intro_summary(req: SummarizeRequest):
     sample_text = "\n\n---\n\n".join(req.samples)
-    llm = ChatGoogleGenerativeAI(
-        model="gemini-3.5-flash-lite",
-        google_api_key=req.api_key,
-        temperature=0.2,
-    )
-    prompt = f"""You are RAGInBox. The user just indexed {req.pdf_count} PDF file(s) ({req.chunk_count} total chunks) into their local browser vector database.
-Based on the document excerpts below, write a welcoming, well-structured Markdown introduction that includes:
-1. A brief confirmation that you are ready to chat about their documents.
-2. A **Document & Topic Summary** (bulleted overview of what each PDF covers).
-3. **Suggested Questions to Ask** (3–4 specific example questions tailored to these PDFs).
+    try:
+        base_llm = get_llm(
+            provider=req.provider,
+            model=req.model,
+            api_key=req.api_key,
+            temperature=0.3,
+        )
+        llm = base_llm.with_structured_output(IntroSummaryResponse)
 
-Document Excerpts:
-{sample_text}"""
+        prompt = f"""You are RAGInBox, a friendly study and document assistant. The user just indexed {req.pdf_count} PDF file(s) ({req.chunk_count} total chunks).
+    Based on the excerpts below:
+    1. Generate a crisp 3–5 word `thread_title` for the sidebar (e.g., "Distributed Systems & Raft Notes").
+    2. Write a short, warm, conversational `welcome_message` in Markdown—something like:
+    "Hey! I've finished reading your {req.pdf_count} PDF(s). It looks like you want to discuss topics like..." followed by majorly covered bulleted topics from the documents and a friendly prompt asking where they'd like to start.
 
-    res = llm.invoke([HumanMessage(content=prompt)])
-    return {"summary": res.content}
+    Document Excerpts:
+    {sample_text}"""
+
+        res = llm.invoke([HumanMessage(content=prompt)])
+        return {
+            "thread_title": res.thread_title,
+            "summary": res.welcome_message,
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        friendly_err = format_provider_error(req.provider, e)
+        return {
+            "thread_title": f"{req.pdf_count} PDF Study Session",
+            "summary": f"Your **{req.pdf_count} PDF(s)** ({req.chunk_count} chunks) are indexed and ready locally!\n\n> **Note from provider:** {friendly_err}\n\nYou can still ask questions below once the provider issue is resolved.",
+        }
 
 @app.post("/chat")
 def chat_stream(req: ChatRequest):
@@ -87,17 +160,27 @@ def chat_stream(req: ChatRequest):
     config = {"configurable": {"thread_id": req.thread_id}}
 
     def token_generator():
-        for chunk, _ in chatbot.stream(
-            {
-                "messages": [HumanMessage(content=req.query)],
-                "context": context,
-                "api_key": req.api_key,
-            },
-            config=config,
-            stream_mode="messages",
-        ):
-            if isinstance(chunk, AIMessageChunk) and chunk.text:
-                yield chunk.text
+        try:
+            for chunk, _ in chatbot.stream(
+                {
+                    "messages": [HumanMessage(content=req.query)],
+                    "context": context,
+                    "api_key": req.api_key,
+                    "provider": req.provider,
+                    "model": req.model,
+                },
+                config=config,
+                stream_mode="messages",
+            ):
+                if isinstance(chunk, AIMessageChunk):
+                    text = chunk.text if hasattr(chunk, "text") and chunk.text else (
+                        chunk.content if isinstance(chunk.content, str) else ""
+                    )
+                    if text:
+                        yield text
+        except Exception as e:
+            friendly_err = format_provider_error(req.provider, e)
+            yield f"\n\n> ⚠️ **{friendly_err}**"
 
     return StreamingResponse(token_generator(), media_type="text/plain")
 
