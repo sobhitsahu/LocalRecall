@@ -1,5 +1,8 @@
 import React from 'react';
 import ReactMarkdown from 'react-markdown';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
 import SourceDrawer from './SourceDrawer';
 import ThinkingIndicator from './ThinkingIndicator';
 
@@ -19,7 +22,11 @@ export default function MessageBubble({ message }) {
           <ThinkingIndicator label="Retrieving local chunks & thinking..." />
         ) : (
           <>
-            <ReactMarkdown>{message.content}</ReactMarkdown>
+            <ReactMarkdown
+              remarkPlugins={[remarkMath]}
+              rehypePlugins={[rehypeKatex]}
+            >
+              {message.content}</ReactMarkdown>
             <SourceDrawer chunks={message.sources} />
           </>
         )}

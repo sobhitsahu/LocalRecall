@@ -377,3 +377,20 @@
     opacity: 1;
   }
 }
+
+/* KaTeX Math Formatting */
+.message-bubble .katex-display {
+  margin: 14px 0;
+  padding: 10px 14px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.message-bubble .katex {
+  font-size: 1.05em;
+  color: #f8fafc;
+}
+
