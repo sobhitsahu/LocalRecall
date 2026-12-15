@@ -22,8 +22,8 @@ export default function FolderConfigCard({
       <div className="setup-card">
         <h3>
           {isIndexing
-            ? 'Building Local Knowledge Base...'
-            : 'Configure Thread Knowledge Base'}
+            ? 'Building Knowledge Base...'
+            : 'Configure Knowledge Base'}
         </h3>
 
         {isIndexing ? (

@@ -36,7 +36,7 @@ export async function embedBatch(texts, batchSize = 16, onBatchProgress, onDownl
   return vectors;
 }
 
-export function searchTopChunks(queryVector, chunks, topK = 5) {
+export function searchTopChunks(queryVector, chunks, topK) {
   if (!chunks?.length) return [];
 
   const scored = chunks.map((chunk) => {

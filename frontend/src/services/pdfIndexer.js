@@ -1,11 +1,12 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { embedBatch } from './embeddings';
+import { RUNTIME_CONFIG } from '../config/runtimeConfig';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 
-function chunkText(text, size = 800, overlap = 150) {
+function chunkText(text, size = RUNTIME_CONFIG.chunkSize, overlap = RUNTIME_CONFIG.chunkOverlap) {
   const chunks = [];
   let start = 0;
   while (start < text.length) {

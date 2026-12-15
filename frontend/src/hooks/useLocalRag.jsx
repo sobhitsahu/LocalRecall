@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { loadThreadIndex, saveThreadIndex } from '../services/indexedDb';
 import { indexDirectoryHandle } from '../services/pdfIndexer';
 import { embedBatch, searchTopChunks } from '../services/embeddings';
+import { RUNTIME_CONFIG } from '../config/runtimeConfig';
 
 export function useLocalRag(threadId, provider, model, apiKey) {
   const [indexState, setIndexState] = useState(null);
@@ -70,7 +71,7 @@ export function useLocalRag(threadId, provider, model, apiKey) {
         await saveThreadIndex(threadId, latestData);
         setIndexState(latestData);
       }
-    }, 6000);
+    }, RUNTIME_CONFIG.pollIntervalMs);
   };
 
   const pickAndIndexFolder = async ({ onSummaryStart, onSummaryReady, onSummaryError } = {}) => {
@@ -188,7 +189,7 @@ export function useLocalRag(threadId, provider, model, apiKey) {
   const retrieveContext = async (query) => {
     if (!indexState?.chunks?.length) return [];
     const [qVec] = await embedBatch([query]);
-    return searchTopChunks(qVec, indexState.chunks, 5);
+    return searchTopChunks(qVec, indexState.chunks, RUNTIME_CONFIG.topK);
   };
 
   return {
