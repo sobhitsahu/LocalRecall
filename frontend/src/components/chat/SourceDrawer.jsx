@@ -5,9 +5,17 @@ export default function SourceDrawer({ chunks }) {
 
   if (!chunks || chunks.length === 0) return null;
 
+  const getMatchBadge = (c) => {
+    const hasKeyword = (c.bmScore || 0) > 0;
+    const hasSemantic = (c.vecScore || 0) >= 0.35;
+    if (hasKeyword && hasSemantic) return 'Hybrid Match';
+    if (hasKeyword) return 'Keyword Match';
+    return 'Semantic Match';
+  };
+
   return (
     <div className="source-drawer">
-      <button className="drawer-toggle" onClick={() => setOpen(!open)}>
+      <button type="button" className="drawer-toggle" onClick={() => setOpen(!open)}>
         {open ? '▼' : '▶'} Retrieved Local Chunks ({chunks.length})
       </button>
 
@@ -17,7 +25,9 @@ export default function SourceDrawer({ chunks }) {
             <div key={idx} className="chunk-card">
               <div className="chunk-meta">
                 <strong>{c.fileName}</strong>
-                <span>Similarity: {(c.score * 100).toFixed(1)}%</span>
+                <span>
+                  {getMatchBadge(c)} • Relevance: {(c.score * 100).toFixed(1)}%
+                </span>
               </div>
               <pre>{c.text}</pre>
             </div>
