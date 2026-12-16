@@ -394,3 +394,51 @@
   color: #f8fafc;
 }
 
+/* ================= HITL WEB SEARCH APPROVAL CARD ================= */
+.hitl-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hitl-question {
+  font-size: 0.92rem;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.hitl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.hitl-btn {
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.hitl-btn.approve {
+  background: var(--accent-primary);
+  border: 1px solid var(--accent-primary);
+  color: #fff;
+}
+
+.hitl-btn.approve:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.hitl-btn.reject {
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.hitl-btn.reject:hover:not(:disabled) {
+  border-color: var(--text-muted);
+  color: var(--text-primary);
+}

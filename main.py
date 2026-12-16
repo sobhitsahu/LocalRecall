@@ -13,6 +13,8 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, AIMessageChunk
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
+from langgraph.types import interrupt, Command
+from langchain_community.tools import DuckDuckGoSearchRun
 from pydantic import BaseModel, Field
 
 load_dotenv()
@@ -75,11 +77,71 @@ def format_provider_error(provider: str, err: Exception) -> str:
 class ChatState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
     context: str
+    web_context: str
+    search_query: str
     api_key: str
     provider: str
     model: str
 
+class ContextSufficiency(BaseModel):
+    has_answer: bool = Field(
+        description="True if the Retrieved Context contains enough information to answer the user's question, False if the topic is missing or unrelated."
+    )
+    suggested_search_query: str = Field(
+        description="A crisp 3-6 word web search query to look up the answer if has_answer is False."
+    )
+
+def check_context_node(state: ChatState):
+    user_query = state["messages"][-1].content
+    if not state["context"].strip():
+        return {"search_query": user_query}
+
+    llm = get_llm(state["provider"], state["model"], state["api_key"], temperature=0)
+    checker = llm.with_structured_output(ContextSufficiency)
+
+    prompt = f"""Determine if the Retrieved Local Context below has enough facts to answer the User Question.
+User Question: {user_query}
+
+Retrieved Local Context:
+{state['context']}"""
+
+    res = checker.invoke([HumanMessage(content=prompt)])
+    if res.has_answer:
+        return {"search_query": ""}
+    return {"search_query": res.suggested_search_query or user_query}
+
+def route_after_check(state: ChatState) -> str:
+    if state.get("search_query"):
+        return "web_approval_node"
+    return "chat_node"
+
+def web_approval_node(state: ChatState):
+    # Freezes execution in SqliteSaver until POST /chat/resume sends Command(resume=...)
+    decision = interrupt({
+        "question": f"I couldn't find this in your local documents. Search DuckDuckGo for \"{state['search_query']}\"?",
+        "search_query": state["search_query"],
+    })
+    if decision == "approve":
+        return {}
+    return {"web_context": "__DECLINED__"}
+
+def route_after_approval(state: ChatState) -> str:
+    if state.get("web_context") == "__DECLINED__":
+        return "chat_node"
+    return "duckduckgo_node"
+
+def duckduckgo_node(state: ChatState):
+    search = DuckDuckGoSearchRun()
+    try:
+        results = search.invoke(state["search_query"])
+    except Exception as e:
+        results = f"Web search failed: {e}"
+    return {"web_context": results}
+
+
 def chat_node(state: ChatState):
+    web_info = state.get("web_context", "")
+    has_web = bool(web_info and web_info != "__DECLINED__")
     system_prompt = f"""You are RAGInABox, a helpful, conversational, and interactive document assistant.
 
 ### Instructions
@@ -93,7 +155,10 @@ def chat_node(state: ChatState):
 6. **Math Formatting:** Always wrap inline math in single dollar signs (`$x^2$`) and block equations in double dollar signs (`$$\\frac{{a}}{{b}}$$`). Use dollar-sign delimiters only.
 
 ### Retrieved Context
-{state['context'] if state['context'].strip() else "No matching chunks found in local IndexedDB."}"""
+{state['context'] if state['context'].strip() else "No matching chunks found in local IndexedDB."}
+
+### DuckDuckGo Web Search Results
+{web_info if has_web else "Not used."}"""
 
     llm = get_llm(
         provider=state.get("provider", "gemini"),
@@ -105,19 +170,18 @@ def chat_node(state: ChatState):
     return {"messages": [response]}
 
 graph = StateGraph(ChatState)
+graph.add_node("check_context_node", check_context_node)
+graph.add_node("web_approval_node", web_approval_node)
+graph.add_node("duckduckgo_node", duckduckgo_node)
 graph.add_node("chat_node", chat_node)
-graph.add_edge(START, "chat_node")
+
+graph.add_edge(START, "check_context_node")
+graph.add_conditional_edges("check_context_node", route_after_check)
+graph.add_conditional_edges("web_approval_node", route_after_approval)
+graph.add_edge("duckduckgo_node", "chat_node")
 graph.add_edge("chat_node", END)
+
 chatbot = graph.compile(checkpointer=checkpointer)
-
-class ChatRequest(BaseModel):
-    thread_id: str
-    query: str
-    chunks: list[str]
-    api_key: str
-    provider: str = "gemini"
-    model: str = "gemini-3.5-flash-lite"
-
 
 class SummarizeRequest(BaseModel):
     samples: list[str]
@@ -166,38 +230,80 @@ def generate_intro_summary(req: SummarizeRequest):
             "summary": f"Your **{req.pdf_count} file(s)** ({req.chunk_count} chunks) are indexed and ready locally!\n\n> **Note from provider:** {friendly_err}\n\nYou can still ask questions below once the provider issue is resolved.",
         }
 
+class ChatRequest(BaseModel):
+    thread_id: str
+    query: str
+    chunks: list[str]
+    api_key: str
+    provider: str = "gemini"
+    model: str = "gemini-3.5-flash-lite"
+
+class ResumeRequest(BaseModel):
+    thread_id: str
+    decision: str
+    api_key: str
+    provider: str = "gemini"
+    model: str = "gemini-3.5-flash-lite"
+
+def stream_langgraph_events(input_payload, config, provider: str):
+    try:
+        for chunk, metadata in chatbot.stream(
+            input_payload,
+            config=config,
+            stream_mode="messages",
+        ):
+            # Only stream tokens emitted by chat_node (skip structured-output check_context_node)
+            if metadata.get("langgraph_node") == "chat_node" and isinstance(chunk, AIMessageChunk):
+                text = chunk.text if hasattr(chunk, "text") and chunk.text else (
+                    chunk.content if isinstance(chunk.content, str) else ""
+                )
+                if text:
+                    yield text
+
+        # After stream stops, check if LangGraph paused at an interrupt()
+        state_snapshot = chatbot.get_state(config)
+        if state_snapshot.next and state_snapshot.tasks:
+            for task in state_snapshot.tasks:
+                if task.interrupts:
+                    payload = task.interrupts[0].value
+                    yield f"\n__INTERRUPT__:{json.dumps(payload)}"
+                    break
+    except Exception as e:
+        friendly_err = format_provider_error(provider, e)
+        yield f"\n\n> ⚠️ **{friendly_err}**"
+
 @app.post("/chat")
 def chat_stream(req: ChatRequest):
-    context = "\n\n---\n\n".join(req.chunks)
+    context = "\n\n---\n\n".join(req.chunks[:TOP_K])
     config = {"configurable": {"thread_id": req.thread_id}}
+    initial_input = {
+        "messages": [HumanMessage(content=req.query)],
+        "context": context,
+        "web_context": "",
+        "search_query": "",
+        "api_key": req.api_key,
+        "provider": req.provider,
+        "model": req.model,
+    }
+    return StreamingResponse(
+        stream_langgraph_events(initial_input, config, req.provider),
+        media_type="text/plain",
+    )
 
-    def token_generator():
-        try:
-            for chunk, _ in chatbot.stream(
-                {
-                    "messages": [HumanMessage(content=req.query)],
-                    "context": context,
-                    "api_key": req.api_key,
-                    "provider": req.provider,
-                    "model": req.model,
-                },
-                config=config,
-                stream_mode="messages",
-            ):
-                if isinstance(chunk, AIMessageChunk):
-                    text = chunk.text if hasattr(chunk, "text") and chunk.text else (
-                        chunk.content if isinstance(chunk.content, str) else ""
-                    )
-                    if text:
-                        yield text
-        except Exception as e:
-            friendly_err = format_provider_error(req.provider, e)
-            yield f"\n\n> ⚠️ **{friendly_err}**"
-
-    return StreamingResponse(token_generator(), media_type="text/plain")
+@app.post("/chat/resume")
+def chat_resume(req: ResumeRequest):
+    config = {"configurable": {"thread_id": req.thread_id}}
+    # Refresh API key/model in state in case session reloaded, then resume with Command
+    chatbot.update_state(
+        config,
+        {"api_key": req.api_key, "provider": req.provider, "model": req.model},
+    )
+    return StreamingResponse(
+        stream_langgraph_events(Command(resume=req.decision), config, req.provider),
+        media_type="text/plain",
+    )
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
-
 @app.get("/")
 def serve_ui():
     with open("static/index.html", "r", encoding="utf-8") as f:

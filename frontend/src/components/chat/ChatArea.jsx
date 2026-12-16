@@ -7,6 +7,7 @@ import './chat.css';
 export default function ChatArea({
   threadId,
   indexState,
+  isSummarizing,
   needsReconnect,
   onReconnect,
   messages,
@@ -15,12 +16,11 @@ export default function ChatArea({
 }) {
   const [isStreaming, setIsStreaming] = useState(false);
 
-  const activeProvider = indexState.provider;
-  const activeModel = indexState.model;
-  const providerConfig = MODEL_PROVIDERS[activeProvider] || {
-    label: activeProvider,
-    keyPlaceholder: 'API Key...',
-  };
+  const defaultProviderKey = Object.keys(MODEL_PROVIDERS)[0];
+  const activeProvider = indexState.provider || defaultProviderKey;
+  const providerConfig =
+    MODEL_PROVIDERS[activeProvider] || MODEL_PROVIDERS[defaultProviderKey];
+  const activeModel = indexState.model || providerConfig.models[0].id;
 
   const [threadKey, setThreadKey] = useState('');
 
@@ -37,10 +37,47 @@ export default function ChatArea({
     }
   }, [threadId, activeProvider]);
 
-  const handleInlineKeyChange = (val) => {
-    setThreadKey(val);
-    sessionStorage.setItem(`thread_key_${threadId}`, val);
-    sessionStorage.setItem(`last_key_${activeProvider}`, val);
+  const readResponseStream = async (response) => {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const interruptMarker = '\n__INTERRUPT__:';
+      const markerIdx = buffer.indexOf(interruptMarker);
+
+      if (markerIdx !== -1) {
+        const cleanText = buffer.slice(0, markerIdx);
+        const jsonPart = buffer.slice(markerIdx + interruptMarker.length);
+        try {
+          const interruptPayload = JSON.parse(jsonPart);
+          setMessages((prev) => {
+            const copy = [...prev];
+            copy[copy.length - 1] = {
+              ...copy[copy.length - 1],
+              content: cleanText,
+              interrupt: { ...interruptPayload, resolved: false },
+            };
+            return copy;
+          });
+        } catch {
+          // Wait for remaining JSON bytes if split across TCP packets
+        }
+      } else {
+        setMessages((prev) => {
+          const copy = [...prev];
+          copy[copy.length - 1] = {
+            ...copy[copy.length - 1],
+            content: buffer,
+          };
+          return copy;
+        });
+      }
+    }
   };
 
   const handleSend = async (query) => {
@@ -77,23 +114,7 @@ export default function ChatArea({
         throw new Error(`Chat API error (${response.status}): ${await response.text()}`);
       }
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const token = decoder.decode(value, { stream: true });
-
-        setMessages((prev) => {
-          const copy = [...prev];
-          copy[copy.length - 1] = {
-            ...copy[copy.length - 1],
-            content: copy[copy.length - 1].content + token,
-          };
-          return copy;
-        });
-      }
+      await readResponseStream(response);
     } catch (err) {
       setMessages((prev) => {
         const copy = [...prev];
@@ -107,6 +128,52 @@ export default function ChatArea({
       setIsStreaming(false);
     }
   };
+
+  const handleResumeInterrupt = async (decision) => {
+    setIsStreaming(true);
+    setMessages((prev) => {
+      const copy = [...prev];
+      copy[copy.length - 1] = {
+        ...copy[copy.length - 1],
+        content: '',
+        interrupt: null,
+      };
+      return copy;
+    });
+
+    try {
+      const response = await fetch('/chat/resume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          thread_id: threadId,
+          decision,
+          api_key: threadKey,
+          provider: activeProvider,
+          model: activeModel,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Resume API error (${response.status}): ${await response.text()}`);
+      }
+
+      await readResponseStream(response);
+    } catch (err) {
+      setMessages((prev) => {
+        const copy = [...prev];
+        copy[copy.length - 1] = {
+          ...copy[copy.length - 1],
+          content: `**Error:** ${err.message}`,
+        };
+        return copy;
+      });
+    } finally {
+      setIsStreaming(false);
+    }
+  };
+
+  const hasPendingInterrupt = messages.some((m) => Boolean(m.interrupt));
 
   return (
     <main className="chat-container">
@@ -133,11 +200,18 @@ export default function ChatArea({
 
       <div className="messages-feed">
         {messages.map((m, idx) => (
-          <MessageBubble key={idx} message={m} />
+          <MessageBubble
+            key={idx}
+            message={m}
+            onResolveInterrupt={handleResumeInterrupt}
+          />
         ))}
       </div>
 
-      <ChatInput disabled={isStreaming || !threadKey.trim()} onSend={handleSend} />
+      <ChatInput
+        disabled={isStreaming || isSummarizing || hasPendingInterrupt || !threadKey.trim()}
+        onSend={handleSend}
+      />
     </main>
   );
 }
