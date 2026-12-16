@@ -189,7 +189,7 @@ export function useLocalRag(threadId, provider, model, apiKey) {
   const retrieveContext = async (query) => {
     if (!indexState?.chunks?.length) return [];
     const [qVec] = await embedBatch([query]);
-    return searchTopChunks(qVec, indexState.chunks, RUNTIME_CONFIG.topK);
+    return searchTopChunks(qVec, indexState.chunks, RUNTIME_CONFIG.topK, query);
   };
 
   return {
