@@ -90,6 +90,10 @@ export default function ChatArea({
     try {
       const matchedChunks = await retrieveContext(query);
       const chunkTexts = matchedChunks.map((c) => c.text);
+      const maxScore =
+        matchedChunks.length > 0
+          ? Math.max(...matchedChunks.map((c) => c.score || 0))
+          : 0;
 
       setMessages((prev) => {
         const copy = [...prev];
@@ -104,6 +108,7 @@ export default function ChatArea({
           thread_id: threadId,
           query,
           chunks: chunkTexts,
+          max_score: maxScore,
           api_key: threadKey,
           provider: activeProvider,
           model: activeModel,

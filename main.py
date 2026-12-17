@@ -1,6 +1,6 @@
-import sqlite3
 import json
 import os
+import aiosqlite
 from dotenv import load_dotenv
 from typing import TypedDict, Annotated
 from fastapi import FastAPI, HTTPException
@@ -9,24 +9,26 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
-from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from contextlib import asynccontextmanager
+from langchain.agents import create_agent
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, AIMessageChunk
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
 from langgraph.types import interrupt, Command
 from langchain_community.tools import DuckDuckGoSearchRun
 from pydantic import BaseModel, Field
+from langchain_mcp_adapters.client import MultiServerMCPClient
 
 load_dotenv()
 TOP_K = int(os.getenv("TOP_K", "5"))
 CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "800"))
 CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "150"))
 POLL_INTERVAL_MS = int(os.getenv("POLL_INTERVAL_MS", "6000"))
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
+HIGH_SIM_THRESHOLD = float(os.getenv("HIGH_SIM_THRESHOLD", "0.55"))
+LOW_SIM_THRESHOLD = float(os.getenv("LOW_SIM_THRESHOLD", "0.25"))
 
-app = FastAPI()
-
-conn = sqlite3.connect("chatbot.db", check_same_thread=False)
-checkpointer = SqliteSaver(conn=conn)
 
 def get_llm(provider: str, model: str, api_key: str, temperature: float = 0):
     provider = (provider or "gemini").lower().strip()
@@ -47,14 +49,14 @@ def get_llm(provider: str, model: str, api_key: str, temperature: float = 0):
         return ChatOpenAI(
             model=model or "llama-3.3-70b-versatile",
             api_key=api_key,
-            base_url="https://groq.com",
+            base_url="https://api.groq.com/openai/v1",
             temperature=temperature,
         )
     elif provider == "openrouter":
         return ChatOpenAI(
             model=model or "meta-llama/llama-3.3-70b-instruct:free",
             api_key=api_key,
-            base_url="https://openrouter.ai",
+            base_url="https://openrouter.ai/api/v1",
             temperature=temperature,
         )
     else:
@@ -77,6 +79,7 @@ def format_provider_error(provider: str, err: Exception) -> str:
 class ChatState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
     context: str
+    max_score: float
     web_context: str
     search_query: str
     api_key: str
@@ -93,22 +96,27 @@ class ContextSufficiency(BaseModel):
 
 def check_context_node(state: ChatState):
     user_query = state["messages"][-1].content
-    if not state["context"].strip():
+    score = state.get("max_score", 0.0)
+
+    if not state["context"].strip() or score < LOW_SIM_THRESHOLD:
         return {"search_query": user_query}
 
-    llm = get_llm(state["provider"], state["model"], state["api_key"], temperature=0)
-    checker = llm.with_structured_output(ContextSufficiency)
+    if score >= HIGH_SIM_THRESHOLD:
+        llm = get_llm(state["provider"], state["model"], state["api_key"], temperature=0)
+        checker = llm.with_structured_output(ContextSufficiency)
 
-    prompt = f"""Determine if the Retrieved Local Context below has enough facts to answer the User Question.
+        prompt = f"""Determine if the Retrieved Local Context below has enough facts to answer the User Question.
 User Question: {user_query}
 
 Retrieved Local Context:
 {state['context']}"""
 
-    res = checker.invoke([HumanMessage(content=prompt)])
-    if res.has_answer:
-        return {"search_query": ""}
-    return {"search_query": res.suggested_search_query or user_query}
+        res = checker.invoke([HumanMessage(content=prompt)])
+        if res.has_answer:
+            return {"search_query": ""}
+        return {"search_query": res.suggested_search_query or user_query}
+
+    return {"search_query": ""}
 
 def route_after_check(state: ChatState) -> str:
     if state.get("search_query"):
@@ -116,7 +124,6 @@ def route_after_check(state: ChatState) -> str:
     return "chat_node"
 
 def web_approval_node(state: ChatState):
-    # Freezes execution in SqliteSaver until POST /chat/resume sends Command(resume=...)
     decision = interrupt({
         "question": f"I couldn't find this in your local documents. Search DuckDuckGo for \"{state['search_query']}\"?",
         "search_query": state["search_query"],
@@ -139,15 +146,27 @@ def duckduckgo_node(state: ChatState):
     return {"web_context": results}
 
 
-def chat_node(state: ChatState):
+async def chat_node(state: ChatState):
+    score = state.get("max_score", 0.0)
     web_info = state.get("web_context", "")
     has_web = bool(web_info and web_info != "__DECLINED__")
+    use_tavily_mcp = bool(
+        TAVILY_API_KEY
+        and not has_web
+        and LOW_SIM_THRESHOLD <= score < HIGH_SIM_THRESHOLD
+    )
+    tavily_instruction = (
+        "- **Low-Confidence Local Match (Tavily MCP Active):** Your local context has partial overlap (similarity below threshold). "
+        "You have **Tavily MCP search tools** bound—invoke them if needed to verify facts or fill missing details, and cite both local filenames and web sources clearly.\n"
+        if use_tavily_mcp
+        else ""
+    )
     system_prompt = f"""Your name is Librarian, a helpful, conversational, and interactive document assistant.
 
 ### Instructions
 1. **Format in Clean Markdown:** Always structure your responses using clean Markdown (headings, bullet points, bold key terms, and code blocks or tables where helpful) so answers are easy to scan.
 2. **Check the Context First:** Base your answer primarily on the **Retrieved Context** provided below. Cite source filenames naturally when referencing facts from the documents.
-3. **Transparent Fallback (Not in Context):** If the user's question cannot be answered from the provided context (or the context is empty):
+{tavily_instruction}3. **Transparent Fallback (Not in Context):** If the user's question cannot be answered from the provided context (or the context is empty):
    - Explicitly tell the user: *"I couldn't find this in your local documents, so I pulled this information from my general knowledge for you:"*
    - Then provide a clear, helpful answer using your own knowledge.
 4. **Full Knowledge Base / Summary Requests:** If the user asks for a summary of all files or everything stored in their knowledge base, synthesize the **Document Overview / All Chunks** provided in the context into a clean, structured, document-by-document summary.
@@ -166,7 +185,27 @@ def chat_node(state: ChatState):
         api_key=state["api_key"],
         temperature=0,
     )
-    response = llm.invoke([SystemMessage(content=system_prompt)] + state["messages"])
+
+    if use_tavily_mcp:
+        client = MultiServerMCPClient({
+                "tavily": {
+                    "url": f"https://mcp.tavily.com/mcp/?tavilyApiKey={TAVILY_API_KEY}",
+                    "transport": "streamable_http",
+                }
+            })
+        tools = await client.get_tools()
+        agent = create_agent(
+            model=llm,
+            tools=tools,
+            system_prompt=system_prompt,
+        )
+        result = await agent.ainvoke(
+            {"messages": state["messages"]},
+            config={"recursion_limit": 4},
+        )
+        return {"messages": [result["messages"][-1]]}
+    
+    response = await llm.ainvoke([SystemMessage(content=system_prompt)] + state["messages"])
     return {"messages": [response]}
 
 graph = StateGraph(ChatState)
@@ -181,7 +220,18 @@ graph.add_conditional_edges("web_approval_node", route_after_approval)
 graph.add_edge("duckduckgo_node", "chat_node")
 graph.add_edge("chat_node", END)
 
-chatbot = graph.compile(checkpointer=checkpointer)
+chatbot = None
+# Opens the async SQLite connection when FastAPI starts and close it on shutdown
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global chatbot
+    async with aiosqlite.connect("chatbot.db") as conn:
+        checkpointer = AsyncSqliteSaver(conn)
+        await checkpointer.setup()
+        chatbot = graph.compile(checkpointer=checkpointer)
+        yield
+
+app = FastAPI(lifespan=lifespan)
 
 class SummarizeRequest(BaseModel):
     samples: list[str]
@@ -211,7 +261,7 @@ def generate_intro_summary(req: SummarizeRequest):
     Based on the excerpts below:
     1. Generate a crisp 3–5 word `thread_title` for the sidebar (e.g., "Distributed Systems & Raft Notes").
     2. Write a short, warm, conversational `welcome_message` in Markdown—something like:
-    "Hey! I've finished reading your {req.pdf_count} file(s). It looks like you want to discuss topics like..." followed by majorly covered bulleted topics from the documents and a friendly prompt asking where they'd like to start.
+    "Hello! I'm Librarian, your document assistant. I've finished reading your {req.pdf_count} file(s). It looks like you want to discuss topics like..." followed by majorly covered bulleted topics from the documents and a friendly prompt asking where they'd like to start.
 
     Document Excerpts:
     {sample_text}"""
@@ -234,6 +284,7 @@ class ChatRequest(BaseModel):
     thread_id: str
     query: str
     chunks: list[str]
+    max_score: float = 0.0
     api_key: str
     provider: str = "gemini"
     model: str = "gemini-3.5-flash-lite"
@@ -245,15 +296,24 @@ class ResumeRequest(BaseModel):
     provider: str = "gemini"
     model: str = "gemini-3.5-flash-lite"
 
-def stream_langgraph_events(input_payload, config, provider: str):
+def build_run_config(thread_id: str, run_name: str) -> dict:
+    return {
+        "configurable": {"thread_id": thread_id},
+        "metadata": {"thread_id": thread_id},
+        "run_name": run_name,
+    }
+
+async def stream_langgraph_events(input_payload, config, provider: str):
     try:
-        for chunk, metadata in chatbot.stream(
+        async for ns, (chunk, metadata) in chatbot.astream(
             input_payload,
             config=config,
             stream_mode="messages",
+            subgraphs=True,
         ):
-            # Only stream tokens emitted by chat_node (skip structured-output check_context_node)
-            if metadata.get("langgraph_node") == "chat_node" and isinstance(chunk, AIMessageChunk):
+            if metadata.get("langgraph_node") in ("chat_node", "model") and isinstance(chunk, AIMessageChunk):
+                if getattr(chunk, "tool_call_chunks", None):
+                    continue
                 text = chunk.text if hasattr(chunk, "text") and chunk.text else (
                     chunk.content if isinstance(chunk.content, str) else ""
                 )
@@ -261,7 +321,7 @@ def stream_langgraph_events(input_payload, config, provider: str):
                     yield text
 
         # After stream stops, check if LangGraph paused at an interrupt()
-        state_snapshot = chatbot.get_state(config)
+        state_snapshot = await chatbot.aget_state(config)
         if state_snapshot.next and state_snapshot.tasks:
             for task in state_snapshot.tasks:
                 if task.interrupts:
@@ -273,12 +333,13 @@ def stream_langgraph_events(input_payload, config, provider: str):
         yield f"\n\n> ⚠️ **{friendly_err}**"
 
 @app.post("/chat")
-def chat_stream(req: ChatRequest):
+async def chat_stream(req: ChatRequest):
     context = "\n\n---\n\n".join(req.chunks[:TOP_K])
-    config = {"configurable": {"thread_id": req.thread_id}}
+    config = build_run_config(req.thread_id, "chat_turn")
     initial_input = {
         "messages": [HumanMessage(content=req.query)],
         "context": context,
+        "max_score": req.max_score,
         "web_context": "",
         "search_query": "",
         "api_key": req.api_key,
@@ -291,10 +352,10 @@ def chat_stream(req: ChatRequest):
     )
 
 @app.post("/chat/resume")
-def chat_resume(req: ResumeRequest):
-    config = {"configurable": {"thread_id": req.thread_id}}
+async def chat_resume(req: ResumeRequest):
+    config = build_run_config(req.thread_id, "chat_resume")
     # Refresh API key/model in state in case session reloaded, then resume with Command
-    chatbot.update_state(
+    await chatbot.aupdate_state(
         config,
         {"api_key": req.api_key, "provider": req.provider, "model": req.model},
     )
