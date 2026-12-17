@@ -1,8 +1,8 @@
-# QuickRAG
+# LocalRecall
 
 > **Chat with a local folder of documents that stays synced in real time.**
 
-QuickRAG turns any local directory—including nested subfolders—into a private, browser-hosted knowledge base. Select a folder containing **PDFs (`.pdf`), Word files (`.docx`), PowerPoint decks (`.pptx`), or Excel/CSV spreadsheets (`.xlsx`, `.xls`, `.csv`)**, and QuickRAG extracts text, generates vector embeddings locally, and lets you chat with cited answers.
+LocalRecall turns any local directory—including nested subfolders—into a private, browser-hosted knowledge base. Select a folder containing **PDFs (`.pdf`), Word files (`.docx`), PowerPoint decks (`.pptx`), or Excel/CSV spreadsheets (`.xlsx`, `.xls`, `.csv`)**, and LocalRecall extracts text, generates vector embeddings locally, and lets you chat with cited answers.
 
 ---
 
@@ -61,7 +61,7 @@ POLL_INTERVAL_MS=6000
 ```bash
 # 1. Clone the repository
 git clone https://github.com
-cd QuickRAG
+cd LocalRecall
 
 # 2. Set up Python backend
 python -m venv .venv

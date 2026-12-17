@@ -6,10 +6,10 @@ export default function WelcomeHero({ onCreateThread }) {
     <div className="setup-wrapper">
       <div className="welcome-hero">
         <div className="hero-badge">100% Local • Zero File Uploads • Privacy-First</div>
-        <h1 className="hero-title">QuickRAG</h1>
+        <h1 className="hero-title">LocalRecall</h1>
         <p className="hero-description">
           Chat with your local study Documents without uploading a single file to the cloud.
-          QuickRAG reads your selected folder, splits text, generates embeddings via WebGPU,
+          LocalRecall reads your selected folder, splits text, generates embeddings via WebGPU,
           and stores your vector database directly inside your browser&apos;s IndexedDB.
         </p>
 

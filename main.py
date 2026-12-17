@@ -142,7 +142,7 @@ def duckduckgo_node(state: ChatState):
 def chat_node(state: ChatState):
     web_info = state.get("web_context", "")
     has_web = bool(web_info and web_info != "__DECLINED__")
-    system_prompt = f"""You are RAGInABox, a helpful, conversational, and interactive document assistant.
+    system_prompt = f"""Your name is Librarian, a helpful, conversational, and interactive document assistant.
 
 ### Instructions
 1. **Format in Clean Markdown:** Always structure your responses using clean Markdown (headings, bullet points, bold key terms, and code blocks or tables where helpful) so answers are easy to scan.
@@ -207,7 +207,7 @@ def generate_intro_summary(req: SummarizeRequest):
         )
         llm = base_llm.with_structured_output(IntroSummaryResponse)
 
-        prompt = f"""You are RAGInABox, a friendly study and document assistant. The user just indexed {req.pdf_count} documents ({req.chunk_count} total chunks).
+        prompt = f"""Your name is Librarian, a friendly study and document assistant. The user just indexed {req.pdf_count} documents ({req.chunk_count} total chunks).
     Based on the excerpts below:
     1. Generate a crisp 3–5 word `thread_title` for the sidebar (e.g., "Distributed Systems & Raft Notes").
     2. Write a short, warm, conversational `welcome_message` in Markdown—something like:
