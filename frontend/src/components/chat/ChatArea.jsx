@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import MessageBubble from './MessageBubble';
 import ChatInput from './ChatInput';
 import { MODEL_PROVIDERS } from '../../config/modelsList';
@@ -15,6 +15,22 @@ export default function ChatArea({
   retrieveContext,
 }) {
   const [isStreaming, setIsStreaming] = useState(false);
+  const feedRef = useRef(null);
+  const shouldAutoScrollRef = useRef(true);
+
+  const handleFeedScroll = () => {
+    const el = feedRef.current;
+    if (!el) return;
+    // Consider user "at bottom" if within 80px of the bottom edge
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    shouldAutoScrollRef.current = distanceFromBottom < 80;
+  };
+
+  useEffect(() => {
+    const el = feedRef.current;
+    if (!el || !shouldAutoScrollRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [messages, isStreaming]);
 
   const defaultProviderKey = Object.keys(MODEL_PROVIDERS)[0];
   const activeProvider = indexState.provider || defaultProviderKey;
@@ -85,6 +101,7 @@ export default function ChatArea({
     const assistantMsg = { role: 'assistant', content: '', sources: [] };
 
     setMessages((prev) => [...prev, userMsg, assistantMsg]);
+    shouldAutoScrollRef.current = true;
     setIsStreaming(true);
 
     try {
@@ -203,7 +220,11 @@ export default function ChatArea({
         </div>
       </header>
 
-      <div className="messages-feed">
+      <div
+        className="messages-feed"
+        ref={feedRef}
+        onScroll={handleFeedScroll}
+      >
         {messages.map((m, idx) => (
           <MessageBubble
             key={idx}
