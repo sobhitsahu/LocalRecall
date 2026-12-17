@@ -12,7 +12,14 @@ export default function Sidebar({
   return (
     <aside className="sidebar">
       <div className="sidebar-header">
-        <h2>LocalRecall</h2>
+        <div className="brand-row">
+          <img
+            src="/static/logo.png"
+            alt="LocalRecall Logo"
+            className="brand-logo"
+          />
+          <h2>Local<span className="brand-recall">Recall</span></h2>
+        </div>
         <button type="button" className="new-chat-btn" onClick={onCreateThread}>
           My Conversations +
         </button>

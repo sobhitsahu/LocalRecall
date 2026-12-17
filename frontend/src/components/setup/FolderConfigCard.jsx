@@ -2,6 +2,7 @@ import React from 'react';
 import IndexingProgress from './IndexingProgress';
 import { MODEL_PROVIDERS } from '../../config/modelsList';
 import './setup.css';
+import NeuralBackground from './NeuralBackground';
 
 export default function FolderConfigCard({
   isIndexing,
@@ -19,6 +20,7 @@ export default function FolderConfigCard({
 
   return (
     <div className="setup-wrapper">
+      <NeuralBackground />
       <div className="setup-card">
         <h3>
           {isIndexing

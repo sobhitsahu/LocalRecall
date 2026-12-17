@@ -1,6 +1,6 @@
 export const MODEL_PROVIDERS = {
   gemini: {
-    label: 'Google Gemini (Free Tier)',
+    label: 'Google Gemini',
     keyPlaceholder: 'AIza...',
     models: [
       { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },

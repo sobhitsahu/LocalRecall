@@ -1,12 +1,19 @@
 import React from 'react';
 import './setup.css';
+import NeuralBackground from './NeuralBackground';
 
 export default function WelcomeHero({ onCreateThread }) {
   return (
     <div className="setup-wrapper">
+      <NeuralBackground />
       <div className="welcome-hero">
+        <img
+          src="/static/logo.png"
+          alt="LocalRecall"
+          style={{ width: '115px', height: '115px', marginBottom: '12px' }}
+        />
         <div className="hero-badge">100% Local • Zero File Uploads • Privacy-First</div>
-        <h1 className="hero-title">LocalRecall</h1>
+        <h1 className="hero-title">Local<span className="brand-recall">Recall</span></h1>
         <p className="hero-description">
           Chat with your local study Documents without uploading a single file to the cloud.
           LocalRecall reads your selected folder, splits text, generates embeddings via WebGPU,
