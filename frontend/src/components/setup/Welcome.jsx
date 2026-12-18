@@ -10,7 +10,7 @@ export default function WelcomeHero({ onCreateThread }) {
         <img
           src="/static/logo.png"
           alt="LocalRecall"
-          style={{ width: '115px', height: '115px', marginBottom: '12px' }}
+          className="hero-logo"
         />
         <div className="hero-badge">100% Local • Zero File Uploads • Privacy-First</div>
         <h1 className="hero-title">Local<span className="brand-recall">Recall</span></h1>
@@ -23,7 +23,7 @@ export default function WelcomeHero({ onCreateThread }) {
         <div className="hero-features">
           <div className="hero-feature-item">
             <strong>🔒 Private by Design</strong>
-            <span>Your Documents and vector chunks never leave your laptop.</span>
+            <span>Documents stay local—only relevant context chunks are sent.</span>
           </div>
           <div className="hero-feature-item">
             <strong>⚡ Live Folder Sync</strong>
