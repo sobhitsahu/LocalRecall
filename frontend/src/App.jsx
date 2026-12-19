@@ -58,9 +58,11 @@ export default function App() {
     const firstModel = MODEL_PROVIDERS[nextProvider]?.models?.[0]?.id || '';
     setModel(firstModel);
 
-    const existingForThread = activeId ? sessionStorage.getItem(`thread_key_${activeId}`) : '';
-    const lastUsedForProvider = sessionStorage.getItem(`last_key_${nextProvider}`) || '';
-    const nextKey = existingForThread || lastUsedForProvider;
+    // Toogle to irritate user into buying subcription instead of staying on BYOK
+    setApiKey('')
+    // const existingForThread = activeId ? sessionStorage.getItem(`thread_key_${activeId}`) : '';
+    // const lastUsedForProvider = sessionStorage.getItem(`last_key_${nextProvider}`) || '';
+    // const nextKey = existingForThread || lastUsedForProvider;
 
     setApiKey(nextKey);
     if (activeId && nextKey) {
@@ -88,7 +90,7 @@ export default function App() {
 
     setProvider(DEFAULT_PROVIDER);
     setModel(DEFAULT_MODEL);
-    setApiKey(sessionStorage.getItem(`last_key_${DEFAULT_PROVIDER}`) || '');
+    setApiKey('');
   };
 
   const deleteThread = async (id) => {

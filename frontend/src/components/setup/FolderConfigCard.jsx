@@ -17,6 +17,9 @@ export default function FolderConfigCard({
   const providerConfig = MODEL_PROVIDERS[provider] || MODEL_PROVIDERS.gemini;
   const hasKey = Boolean(apiKey && apiKey.trim().length > 0);
 
+  const freeModels = providerConfig.models.filter((m) => m.tier === 'free');
+  const paidModels = providerConfig.models.filter((m) => m.tier === 'paid');
+
   return (
     <div className="setup-wrapper">
       <NeuralBackground />
@@ -52,11 +55,25 @@ export default function FolderConfigCard({
                   value={model}
                   onChange={(e) => onModelChange(e.target.value)}
                 >
-                  {providerConfig.models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
+                  {freeModels.length > 0 && (
+                    <optgroup label="Free Tier">
+                      {freeModels.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+
+                  {paidModels.length > 0 && (
+                    <optgroup label="Paid / Credits Required">
+                      {paidModels.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </div>
             </div>
