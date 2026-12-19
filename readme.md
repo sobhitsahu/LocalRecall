@@ -55,27 +55,3 @@ POLL_INTERVAL_MS=6000
 ```
 
 ---
-
-## Run Locally
-
-```bash
-# 1. Clone the repository
-git clone https://github.com
-cd LocalRecall
-
-# 2. Set up Python backend
-python -m venv .venv
-source .venv/bin/activate  # On Windows PowerShell: .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-
-# 3. Build React frontend into static/
-cd frontend
-npm install
-npm run build
-cd ..
-
-# 4. Start FastAPI server
-python -m uvicorn main:app --reload
-```
-
-Open `http://127.0.0.1:8000` in Chrome or Edge to start.
