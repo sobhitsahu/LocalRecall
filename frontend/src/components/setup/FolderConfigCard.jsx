@@ -1,4 +1,3 @@
-import React from 'react';
 import IndexingProgress from './IndexingProgress';
 import { MODEL_PROVIDERS } from '../../config/modelsList';
 import './setup.css';

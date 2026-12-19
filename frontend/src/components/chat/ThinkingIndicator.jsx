@@ -1,5 +1,3 @@
-import React from 'react';
-
 export default function ThinkingIndicator({ label = 'Thinking...' }) {
   return (
     <div className="thinking-container">
