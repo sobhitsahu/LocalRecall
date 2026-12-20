@@ -82,7 +82,6 @@ websockets==17.4
 xxhash==4.1.0
 yarl==1.25.1
 zstandard==0.26.0
-google-auth==2.63.7
 requests==2.34.2
 gspread==6.2.1
 python-dotenv==1.2.4
