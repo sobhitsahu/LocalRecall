@@ -13,6 +13,7 @@ import {
   deleteThreadMessages,
 } from './services/indexedDb';
 import { useLocalRag } from './hooks/useLocalRag';
+import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
 
 const DEFAULT_PROVIDER = Object.keys(MODEL_PROVIDERS)[0];
 const DEFAULT_MODEL = MODEL_PROVIDERS[DEFAULT_PROVIDER].models[0].id;
@@ -24,6 +25,23 @@ export default function App() {
   const [model, setModel] = useState(DEFAULT_MODEL);
   const [apiKey, setApiKey] = useState('');
   const [messagesByThread, setMessagesByThread] = useState({});
+
+  // Auth states
+  const [user, setUser] = useState(() => {
+    const saved = localStorage.getItem('lr_user');
+    return saved ? JSON.parse(saved) : null;
+  });
+  const [googleClientId, setGoogleClientId] = useState('');
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authError, setAuthError] = useState('');
+  useEffect(() => {
+    fetch('/api/auth/config')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.googleClientId) setGoogleClientId(data.googleClientId);
+      })
+      .catch((err) => console.error('Failed to load auth config:', err));
+  }, []);
 
   // Restore existing threads on load/refresh; only show WelcomeHero when 0 threads exist
   useEffect(() => {
@@ -63,9 +81,7 @@ export default function App() {
     // const existingForThread = activeId ? sessionStorage.getItem(`thread_key_${activeId}`) : '';
     // const lastUsedForProvider = sessionStorage.getItem(`last_key_${nextProvider}`) || '';
     // const nextKey = existingForThread || lastUsedForProvider;
-
-    setApiKey(nextKey);
-    if (activeId && nextKey) {
+    if (activeId) {
       sessionStorage.setItem(`thread_key_${activeId}`, nextKey);
     }
   };
@@ -80,17 +96,45 @@ export default function App() {
     }
   };
 
-  const createThread = () => {
+  const executeCreateThread = () => {
     const newId = crypto.randomUUID();
     const newThread = { id: newId, title: 'New Chat' };
     const updated = [newThread, ...threads];
     setThreads(updated);
     setActiveId(newId);
     saveThreadList(updated);
-
     setProvider(DEFAULT_PROVIDER);
     setModel(DEFAULT_MODEL);
     setApiKey('');
+  };
+
+  const createThread = () => {
+    if (!user) {
+      setAuthError('');
+      setShowAuthModal(true);
+      return;
+    }
+    executeCreateThread();
+  };
+
+  const handleGoogleLoginSuccess = async (credentialResponse) => {
+    try {
+      const res = await fetch('/api/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: credentialResponse.credential }),
+      });
+      if (!res.ok) throw new Error('Verification failed');
+
+      const userData = await res.json();
+      localStorage.setItem('lr_user', JSON.stringify(userData));
+      setUser(userData);
+      setShowAuthModal(false);
+
+      executeCreateThread();
+    } catch (err) {
+      setAuthError('Sign-in failed. Please try again.');
+    }
   };
 
   const deleteThread = async (id) => {
@@ -200,6 +244,28 @@ export default function App() {
           setMessages={setActiveMessages}
           retrieveContext={rag.retrieveContext}
         />
+      )}
+      {showAuthModal && (
+        <div className="auth-modal-backdrop" onClick={() => setShowAuthModal(false)}>
+          <div className="auth-modal-card" onClick={(e) => e.stopPropagation()}>
+            <h3>Sign in to start a thread</h3>
+            <p>Continue with Google to create your local workspace.</p>
+            {googleClientId ? (
+              <GoogleOAuthProvider clientId={googleClientId}>
+                <GoogleLogin
+                  onSuccess={handleGoogleLoginSuccess}
+                  onError={() => setAuthError('Google sign-in was cancelled or failed.')}
+                />
+              </GoogleOAuthProvider>
+            ) : (
+              <small>Loading Google Sign-In...</small>
+            )}
+            <small className="auth-privacy-note">
+              We store your email, basic device info, and approximate region to manage workspace access.
+            </small>
+            {authError && <small className="warning-text">{authError}</small>}
+          </div>
+        </div>
       )}
     </div>
   );

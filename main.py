@@ -1,9 +1,10 @@
 import json
 import os
 import aiosqlite
+import threading
 from dotenv import load_dotenv
 from typing import TypedDict, Annotated
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel
@@ -19,6 +20,11 @@ from langgraph.types import interrupt, Command
 from langchain_community.tools import DuckDuckGoSearchRun
 from pydantic import BaseModel, Field
 from langchain_mcp_adapters.client import MultiServerMCPClient
+from datetime import datetime, timezone
+from google.oauth2 import id_token
+from google.auth.transport import requests as google_requests
+from user_agents import parse as parse_user_agent
+import requests as http_requests
 
 load_dotenv()
 TOP_K = int(os.getenv("TOP_K", "5"))
@@ -28,6 +34,8 @@ POLL_INTERVAL_MS = int(os.getenv("POLL_INTERVAL_MS", "6000"))
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
 HIGH_SIM_THRESHOLD = float(os.getenv("HIGH_SIM_THRESHOLD", "0.55"))
 LOW_SIM_THRESHOLD = float(os.getenv("LOW_SIM_THRESHOLD", "0.25"))
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
+GOOGLE_SHEET_WEBHOOK_URL = os.getenv("GOOGLE_SHEET_WEBHOOK_URL")
 
 
 def get_llm(provider: str, model: str, api_key: str, temperature: float = 0):
@@ -233,6 +241,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
+class GoogleAuthRequest(BaseModel):
+    credential: str
+
 class SummarizeRequest(BaseModel):
     samples: list[str]
     pdf_count: int
@@ -244,6 +255,72 @@ class SummarizeRequest(BaseModel):
 class IntroSummaryResponse(BaseModel):
     thread_title: str = Field(description="A concise 3 to 5 word title summarizing the main subject of these files for a sidebar chat list.")
     welcome_message: str = Field(description="A short, friendly Markdown greeting mentioning that the files are indexed and listing most important key topics from the documents the user might want to discuss.")
+
+def get_client_location(ip: str) -> str:
+    if not ip or ip in ("127.0.0.1", "::1", "localhost"):
+        return "Localhost"
+    try:
+        res = http_requests.get(
+            f"http://ip-api.com{ip}?fields=status,city,regionName,country",
+            timeout=2.5,
+        )
+        data = res.json()
+        if data.get("status") == "success":
+            parts = [data.get("city"), data.get("regionName"), data.get("country")]
+            return ", ".join(p for p in parts if p)
+    except Exception:
+        pass
+    return "Unknown"
+
+@app.get("/api/auth/config")
+def get_auth_config():
+    return {"googleClientId": GOOGLE_CLIENT_ID}
+
+@app.post("/api/auth/google")
+def google_login(payload: GoogleAuthRequest, request: Request):
+    try:
+        user_info = id_token.verify_oauth2_token(
+            payload.credential,
+            google_requests.Request(),
+            GOOGLE_CLIENT_ID,
+        )
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Invalid Google token")
+
+    email = user_info["email"].strip().lower()
+    name = user_info.get("name", "").strip()
+
+    ua = parse_user_agent(request.headers.get("user-agent", ""))
+    os_name = f"{ua.os.family} {ua.os.version_string}".strip() or "Unknown"
+    browser_name = f"{ua.browser.family} {ua.browser.version_string}".strip() or "Unknown"
+
+    forwarded_for = request.headers.get("x-forwarded-for")
+    client_ip = (
+        forwarded_for.split(",")[0].strip()
+        if forwarded_for
+        else (request.client.host if request.client else "")
+    )
+    location = get_client_location(client_ip)
+    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    if GOOGLE_SHEET_WEBHOOK_URL:
+        try:
+            http_requests.post(
+                GOOGLE_SHEET_WEBHOOK_URL,
+                json={
+                    "timestamp": timestamp,
+                    "email": email,
+                    "name": name,
+                    "location": location,
+                    "os": os_name,
+                    "browser": browser_name,
+                },
+                timeout=5,
+            )
+        except Exception as e:
+            print("Failed to log user to Google Sheet:", e)
+
+    return {"email": email, "name": name}
 
 @app.post("/summarize")
 def generate_intro_summary(req: SummarizeRequest):
