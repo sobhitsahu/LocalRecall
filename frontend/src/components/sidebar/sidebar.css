@@ -385,6 +385,61 @@
   background-color: #ffffff;
 }
 
+/* Profile Header & Sign Out */
+.settings-profile-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+.settings-profile-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-input);
+}
+
+.settings-profile-info {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.settings-profile-name {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-profile-email {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-divider {
+  height: 1px;
+  background-color: var(--border-subtle);
+  margin: 4px 6px;
+}
+
+.settings-danger-btn {
+  color: var(--danger);
+}
+
+.settings-danger-btn:hover {
+  background: rgba(239, 68, 68, 0.12);
+}
+
 @media (max-width: 768px) {
   .sidebar {
     width: 220px;

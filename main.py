@@ -294,6 +294,7 @@ def google_login(payload: GoogleAuthRequest, request: Request):
 
     email = user_info["email"].strip().lower()
     name = user_info.get("name", "").strip()
+    picture = user_info.get("picture", "").strip()
 
     ua = parse_user_agent(request.headers.get("user-agent", ""))
     os_name = f"{ua.os.family} {ua.os.version_string}".strip() or "Unknown"
@@ -325,7 +326,7 @@ def google_login(payload: GoogleAuthRequest, request: Request):
         except Exception as e:
             print("Failed to log user to Google Sheet:", e)
 
-    return {"email": email, "name": name}
+    return {"email": email, "name": name, "picture": picture}
 
 @app.post("/summarize")
 def generate_intro_summary(req: SummarizeRequest):

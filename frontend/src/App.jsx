@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import Sidebar from './components/sidebar/Sidebar';
 import WelcomeHero from './components/setup/Welcome';
 import FolderConfigCard from './components/setup/FolderConfigCard';
@@ -13,7 +13,7 @@ import {
   deleteThreadMessages,
 } from './services/indexedDb';
 import { useLocalRag } from './hooks/useLocalRag';
-import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
+import { GoogleOAuthProvider, GoogleLogin, googleLogout } from '@react-oauth/google';
 
 const DEFAULT_PROVIDER = Object.keys(MODEL_PROVIDERS)[0];
 const DEFAULT_MODEL = MODEL_PROVIDERS[DEFAULT_PROVIDER].models[0].id;
@@ -82,7 +82,7 @@ export default function App() {
     // const lastUsedForProvider = sessionStorage.getItem(`last_key_${nextProvider}`) || '';
     // const nextKey = existingForThread || lastUsedForProvider;
     if (activeId) {
-      sessionStorage.setItem(`thread_key_${activeId}`, nextKey);
+      sessionStorage.setItem(`thread_key_${activeId}`, '');
     }
   };
 
@@ -94,6 +94,42 @@ export default function App() {
     if (provider) {
       sessionStorage.setItem(`last_key_${provider}`, val);
     }
+  };
+  
+  const handleGoogleLoginSuccess = async (credentialResponse) => {
+    try {
+      const res = await fetch('/api/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: credentialResponse.credential }),
+      });
+      if (!res.ok) throw new Error('Verification failed');
+
+      const userData = await res.json();
+      localStorage.setItem('lr_user', JSON.stringify(userData));
+      setUser(userData);
+      setShowAuthModal(false);
+      executeCreateThread();
+    } catch (err) {
+      setAuthError('Sign-in failed. Please try again.');
+    }
+  };
+
+  const handleSignOut = async () => {
+    googleLogout();
+    localStorage.removeItem('lr_user');
+    setUser(null);
+    // To delete all threads too.
+    for (const t of threads) {
+      sessionStorage.removeItem(`thread_key_${t.id}`);
+      await deleteThreadIndex(t.id);
+      await deleteThreadMessages(t.id);
+    }
+    await saveThreadList([]);
+    setThreads([]);
+    setMessagesByThread({});
+    setActiveId(null);
+    setApiKey('');
   };
 
   const executeCreateThread = () => {
@@ -115,26 +151,6 @@ export default function App() {
       return;
     }
     executeCreateThread();
-  };
-
-  const handleGoogleLoginSuccess = async (credentialResponse) => {
-    try {
-      const res = await fetch('/api/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential: credentialResponse.credential }),
-      });
-      if (!res.ok) throw new Error('Verification failed');
-
-      const userData = await res.json();
-      localStorage.setItem('lr_user', JSON.stringify(userData));
-      setUser(userData);
-      setShowAuthModal(false);
-
-      executeCreateThread();
-    } catch (err) {
-      setAuthError('Sign-in failed. Please try again.');
-    }
   };
 
   const deleteThread = async (id) => {
@@ -215,6 +231,8 @@ export default function App() {
         onSelectThread={setActiveId}
         onCreateThread={createThread}
         onDeleteThread={deleteThread}
+        user={user}
+        onSignOut={handleSignOut}
       />
 
       {!activeId ? (

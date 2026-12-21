@@ -9,6 +9,8 @@ export default function Sidebar({
   onSelectThread,
   onCreateThread,
   onDeleteThread,
+  user,
+  onSignOut,
   // Later, pass these props from App.jsx when wiring real handlers:
   // mcpEnabled,
   // onToggleMcp,
@@ -25,18 +27,17 @@ export default function Sidebar({
       checked: mcpEnabled,
       onChange: (nextVal) => {
         setMcpEnabled(nextVal);
-        // TODO: Hook up your MCP Server handler here later:
+        // TODO: Hook up MCP Server handler here later:
         // onToggleMcp?.(nextVal);
       },
     },
-    // Example for future expansion:
-    // {
-    //   id: 'web-search',
-    //   type: 'toggle',
-    //   label: 'Web Search Fallback',
-    //   checked: webSearchEnabled,
-    //   onChange: setWebSearchEnabled,
-    // },
+    {
+      id: 'sign-out',
+      type: 'action',
+      label: 'Sign Out',
+      danger: true,
+      onClick: onSignOut,
+    },
   ];
 
   return (
@@ -114,7 +115,9 @@ export default function Sidebar({
       )}
 
       {/* Bottom Settings Trigger + Extensible Popover Menu */}
-      <SettingsMenu isCollapsed={isCollapsed} settingsConfig={settingsConfig} />
+      {user && (
+        <SettingsMenu isCollapsed={isCollapsed} settingsConfig={settingsConfig} user={user} />
+      )}
     </aside>
   );
 }

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 
-export default function SettingsMenu({ isCollapsed, settingsConfig }) {
+export default function SettingsMenu({ isCollapsed, settingsConfig, user }) {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef(null);
 
@@ -22,6 +22,28 @@ export default function SettingsMenu({ isCollapsed, settingsConfig }) {
       {/* Floating Settings Popover */}
       {isOpen && (
         <div className={`settings-popover ${isCollapsed ? 'collapsed-pos' : ''}`}>
+          {/* Top User Profile Section */}
+          <div className="settings-profile-header">
+            <img
+              src={user?.picture || 'frontend\public\defaultAvatar.png'}
+              alt={user?.name || 'Profile'}
+              className="settings-profile-avatar"
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = 'frontend\public\defaultAvatar.png';
+              }}
+            />
+            <div className="settings-profile-info">
+              <span className="settings-profile-name">
+                {user?.name || 'User'}
+              </span>
+              <span className="settings-profile-email">
+                {user?.email || ''}
+              </span>
+            </div>
+          </div>
+          <div className="settings-divider" />
           {settingsConfig.map((item) => {
             if (item.type === 'toggle') {
               return (
@@ -40,17 +62,37 @@ export default function SettingsMenu({ isCollapsed, settingsConfig }) {
 
             if (item.type === 'action') {
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="settings-menu-item settings-action-btn"
-                  onClick={() => {
-                    item.onClick();
-                    setIsOpen(false);
-                  }}
-                >
-                  <span className="settings-item-label">{item.label}</span>
-                </button>
+                <React.Fragment key={item.id}>
+                  {item.danger && <div className="settings-divider" />}
+                  <button
+                    type="button"
+                    className={`settings-menu-item settings-action-btn ${
+                      item.danger ? 'settings-danger-btn' : ''
+                    }`}
+                    onClick={() => {
+                      item.onClick?.();
+                      setIsOpen(false);
+                    }}
+                  >
+                    <span className="settings-item-label">{item.label}</span>
+                    {item.id === 'sign-out' && (
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                        <polyline points="16 17 21 12 16 7" />
+                        <line x1="21" y1="12" x2="9" y2="12" />
+                      </svg>
+                    )}
+                  </button>
+                </React.Fragment>
               );
             }
 
