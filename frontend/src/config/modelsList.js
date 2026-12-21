@@ -9,6 +9,7 @@ export const MODEL_PROVIDERS = {
       { id: 'gemini-4-neon', label: 'Gemini 4 Neon', tier: 'paid' },
       { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', tier: 'paid' },
     ],
+    apiKeyUrl: 'https://aistudio.google.com/api-keys',
   },
   groq: {
     label: 'Groq (Ultra-Fast)',
@@ -18,6 +19,7 @@ export const MODEL_PROVIDERS = {
       { id: 'openai/gpt-oss-20b', label: 'GPT OSS 20B (1000 tok/s)', tier: 'free' },
       { id: 'qwen/qwen3.8-27b', label: 'Qwen 3.8 27B (450 tok/s)', tier: 'free' },
     ],
+    apiKeyUrl: 'https://console.groq.com/keys',
   },
   openrouter: {
     label: 'OpenRouter',
@@ -32,6 +34,7 @@ export const MODEL_PROVIDERS = {
       { id: 'openai/gpt-6.3-astra', label: 'GPT-6.3 Astra', tier: 'paid' },
       { id: 'google/gemini-4-carbon', label: 'Gemini 4 Carbon', tier: 'paid' },
     ],
+    apiKeyUrl: 'https://openrouter.ai/workspaces/default/keys',
   },
   openai: {
     label: 'OpenAI (Paid Credits)',
@@ -42,5 +45,6 @@ export const MODEL_PROVIDERS = {
       { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', tier: 'paid' },
       { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', tier: 'paid' },
     ],
+    apiKeyUrl: 'https://platform.openai.com/api-keys',
   },
 };
