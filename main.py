@@ -262,7 +262,7 @@ def get_client_location(ip: str) -> str:
     if not ip or ip in ("127.0.0.1", "::1", "localhost"):
         return "Localhost"
     try:
-        url = f"http://ip-api.com{ip}?fields=status,message,city,regionName,country"
+        url = f"http://ip-api.com/json/{ip}?fields=status,message,city,regionName,country"
         res = http_requests.get(url, timeout=2.5)
         data = res.json()
         
