@@ -256,20 +256,25 @@ class IntroSummaryResponse(BaseModel):
     thread_title: str = Field(description="A concise 3 to 5 word title summarizing the main subject of these files for a sidebar chat list.")
     welcome_message: str = Field(description="A short, friendly Markdown greeting mentioning that the files are indexed and listing most important key topics from the documents the user might want to discuss.")
 
+import requests as http_requests
+
 def get_client_location(ip: str) -> str:
     if not ip or ip in ("127.0.0.1", "::1", "localhost"):
         return "Localhost"
     try:
-        res = http_requests.get(
-            f"http://ip-api.com{ip}?fields=status,city,regionName,country",
-            timeout=2.5,
-        )
+        url = f"http://ip-api.com{ip}?fields=status,message,city,regionName,country"
+        res = http_requests.get(url, timeout=2.5)
         data = res.json()
+        
         if data.get("status") == "success":
             parts = [data.get("city"), data.get("regionName"), data.get("country")]
             return ", ".join(p for p in parts if p)
-    except Exception:
-        pass
+        else:
+            print(f"API error for IP {ip}: {data.get('message')}")
+            
+    except Exception as e:
+        print(f"Request failed: {e}")
+        
     return "Unknown"
 
 @app.get("/api/auth/config")
