@@ -24,6 +24,8 @@ LocalRecall turns any local directory—including nested subfolders—into a pri
 4. **IndexedDB Persistence:** Saves vector indexes and conversation history locally in your browser.
 5. **Streamed RAG Chat:** Retrieves top matching chunks (`TOP_K`) and sends them alongside your query and API key to the FastAPI + LangGraph backend.
 
+<img width="1201" height="618" alt="localrecall_architecture" src="https://github.com/user-attachments/assets/3de9f88b-8e28-43db-b4d1-02c045b0f76f" />
+
 ---
 
 ## Privacy & Security
